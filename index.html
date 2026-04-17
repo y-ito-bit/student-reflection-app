@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>学生活動振り返りアプリ - デモ版</title>
+  <link rel="stylesheet" href="styles.css" />
+  <!-- React & ReactDOM -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <!-- Babel -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- html2pdf.js for PDF export -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <style type="text/tailwindcss">
+    @layer utilities {
+      .glass-panel {
+        background: rgba(255, 255, 255, 0.85);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid rgba(255, 255, 255, 0.3);
+      }
+      .pdf-preview {
+        background-color: white;
+        padding: 2rem;
+        border-radius: 0.5rem;
+        color: #1f2937;
+      }
+      /* Loading Animation */
+      .dot-flashing {
+        position: relative;
+        width: 8px;
+        height: 8px;
+        border-radius: 5px;
+        background-color: #9ca3af;
+        animation: dot-flashing 1s infinite linear alternate;
+        animation-delay: 0.5s;
+      }
+      .dot-flashing::before, .dot-flashing::after {
+        content: '';
+        display: inline-block;
+        position: absolute;
+        top: 0;
+        width: 8px;
+        height: 8px;
+        border-radius: 5px;
+        background-color: #9ca3af;
+        animation: dot-flashing 1s infinite alternate;
+      }
+      .dot-flashing::before { left: -15px; animation-delay: 0s; }
+      .dot-flashing::after { left: 15px; animation-delay: 1s; }
+      @keyframes dot-flashing {
+        0% { background-color: #9ca3af; }
+        50%, 100% { background-color: rgba(156, 163, 175, 0.2); }
+      }
+    }
+  </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-pink-50 min-h-screen font-sans text-gray-800">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    const ENABLE_ANIMAL_DIAGNOSIS = true;
+    const MAX_CHAT_TURNS = 15; 
+
+    // バックエンドのURL (起動したNode.jsサーバーのポート)
+    const API_BASE_URL = 'http://localhost:3001';
+
+    const questions = [
+      { id: 1, text: "自ら取り組みを行う意義を見出す", category: "主体性" },
+      { id: 2, text: "自らやることを決める", category: "主体性" },
+      { id: 3, text: "自らの考えていることを話す", category: "主体性" },
+      { id: 4, text: "仲間や他者への発言や行動に責任を持つ", category: "主体性" },
+      { id: 5, text: "疑問やつまずきを自ら解決しようとする", category: "主体性" },
+      { id: 6, text: "地域や社会の「これまで」や「現状」を調べる", category: "課題発見" },
+      { id: 7, text: "当事者や対象者の声を聞く", category: "課題発見" },
+      { id: 8, text: "調べたことや対象者の声から課題を分析する", category: "課題発見" },
+      { id: 9, text: "分析に基づいて取り組む問題を見出す", category: "課題発見" },
+      { id: 10, text: "報告、連絡、相談など基礎的なコミュニケーションを実践する", category: "対話力" },
+      { id: 11, text: "仲間と信頼関係を築くためのコミュニケーションをとる", category: "対話力" },
+      { id: 12, text: "地域や当事者と信頼関係を築くためのコミュニケーションをとる", category: "対話力" },
+      { id: 13, text: "メンター、教務課、地域の応援してくれる方と信頼関係を築くためのコミュニケーションをとる", category: "対話力" },
+      { id: 14, text: "地域や当事者と話し合い、自分たちと相手が納得できる合意をつくる", category: "対話力" },
+      { id: 15, text: "課題に対して効果をあげている先行例などを調べる", category: "計画・実行" },
+      { id: 16, text: "課題に対して考えうる取り組みの仮説をたてる", category: "計画・実行" },
+      { id: 17, text: "仮説に基づき取組みや到達点を提案する、プレゼンする", category: "計画・実行" },
+      { id: 18, text: "取組みを実現するためのスケジュールをたてる", category: "計画・実行" },
+      { id: 19, text: "取組みを実現するため関係者から資源をひきだす", category: "計画・実行" },
+      { id: 20, text: "実行した行動に対して振り返り、改善や中止を行う", category: "計画・実行" },
+      { id: 21, text: "活動や成果についてブログやSNSなどを通じて発信する", category: "計画・実行" },
+      { id: 22, text: "メンバーの個別の事情や状況について話を聴き、尊重する", category: "チームワーク" },
+      { id: 23, text: "メンバーの悩みや不安、行動をサポートする", category: "チームワーク" },
+      { id: 24, text: "チームに意見や行動が生まれるような雰囲気、環境をつくる", category: "チームワーク" },
+      { id: 25, text: "メンバーやチームに問題が起きた際にそれらを解決するような働きかけをする", category: "チームワーク" },
+      { id: 26, text: "チームの中で自分の貢献の仕方や役割を見出し、行動することができる", category: "チームワーク" }
+    ];
+
+    const categories = ["主体性", "課題発見", "対話力", "計画・実行", "チームワーク"];
+    
+    // 動物ネーミング
+    const animalBase = {
+      "主体性": { name: "ライオン", emoji: "🦁", img: "" },
+      "課題発見": { name: "オオカミ", emoji: "🐺", img: "" },
+      "対話力": { name: "ウサギ", emoji: "🐰", img: "" },
+      "計画・実行": { name: "トラ", emoji: "🐯", img: "./tiger_icon_1776428567291.png" },
+      "チームワーク": { name: "イヌ", emoji: "🐶", img: "./dog_icon_1776428457997.png" }
+    };
+    const subStrongMods = {
+      "主体性": "我が道を往く", "課題発見": "本質を見抜く", "対話力": "愛想のいい", "計画・実行": "行動派な", "チームワーク": "仲間想いな"
+    };
+    const weakMods = {
+      "主体性": "流されがちな", "課題発見": "まだ探し中な", "対話力": "少し人見知りな", "計画・実行": "マイペースだけど", "チームワーク": "一匹狼な"
+    };
+
+    function App() {
+      const [screen, setScreen] = useState('login'); 
+      const [userName, setUserName] = useState('');
+      const [answers, setAnswers] = useState({});
+      const [weakCategoryId, setWeakCategoryId] = useState('');
+      const [chatHistory, setChatHistory] = useState([]); 
+      
+      const scoreData = categories.map(cat => {
+        const qs = questions.filter(q => q.category === cat);
+        const sum = qs.reduce((acc, q) => acc + (answers[q.id] || 0), 0);
+        return { category: cat, score: sum / qs.length };
+      });
+
+      const renderLogin = () => (
+        <div className="flex flex-col items-center justify-center flex-1 p-6 slide-in-right">
+          <div className="glass-panel p-8 rounded-3xl shadow-xl w-full max-w-md space-y-6 text-center">
+            <div className="w-20 h-20 bg-pink-100 rounded-full mx-auto flex items-center justify-center mb-4">
+              <span className="text-3xl">✨</span>
+            </div>
+            <h1 className="text-2xl font-bold text-gray-800">学生活動振り返り</h1>
+            <p className="text-sm text-gray-500 mb-2">お名前を入れてください。</p>
+            
+            <div className="space-y-3 pt-2">
+              <input
+                type="text"
+                placeholder="お名前"
+                className="w-full px-4 py-4 text-center text-lg rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-pink-300 transition-all bg-white/50"
+                value={userName}
+                onChange={(e) => setUserName(e.target.value)}
+              />
+              <button 
+                onClick={() => { if(userName.trim()) setScreen('quiz') }}
+                className={`w-full font-bold py-4 rounded-btn shadow-lg transition-all mt-4
+                  ${userName.trim() ? "bg-gradient-to-r from-pink-400 to-purple-400 text-white hover:from-pink-500 hover:to-purple-500 cursor-pointer" 
+                  : "bg-gray-200 text-gray-400 cursor-not-allowed"}`
+                }
+                disabled={!userName.trim()}
+              >
+                振り返りをはじめる
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+
+      return (
+        <div className="app-container">
+          {screen === 'login' && renderLogin()}
+          {screen === 'quiz' && <QuizScreen setScreen={setScreen} answers={answers} setAnswers={setAnswers} userName={userName} />}
+          {screen === 'result' && <ResultScreen setScreen={setScreen} answers={answers} setWeakCategoryId={setWeakCategoryId} userName={userName} scoreData={scoreData} />}
+          {screen === 'chat' && <ChatScreen setScreen={setScreen} weakCategoryId={weakCategoryId} userName={userName} scoreData={scoreData} chatHistory={chatHistory} setChatHistory={setChatHistory}/>}
+          {screen === 'report' && <ActionReportScreen setScreen={setScreen} userName={userName} weakCategoryId={weakCategoryId} chatHistory={chatHistory} />}
+        </div>
+      );
+    }
+
+    function QuizScreen({ setScreen, answers, setAnswers, userName }) {
+      const [currentIndex, setCurrentIndex] = useState(0);
+      const [animating, setAnimating] = useState(false);
+
+      const handleAnswer = (value) => {
+        if (animating) return;
+        setAnswers(prev => ({ ...prev, [questions[currentIndex].id]: value }));
+        setAnimating(true);
+        setTimeout(() => {
+          if (currentIndex < questions.length - 1) {
+            setCurrentIndex(v => v + 1);
+            setAnimating(false);
+          } else {
+            setScreen('result');
+          }
+        }, 300);
+      };
+      const progress = ((currentIndex) / questions.length) * 100;
+
+      return (
+        <div className="flex flex-col flex-1 p-6 relative">
+          <div className="text-center mt-2 mb-2 text-gray-500 font-bold text-sm">
+            {userName}さん、活動を振り返りましょう 🌱
+          </div>
+          <div className="w-full bg-white/50 rounded-full h-2 mb-8 shadow-inner">
+            <div className="bg-gradient-to-r from-pink-400 to-purple-400 h-2 rounded-full transition-all duration-500" style={{ width: `${progress}%` }}></div>
+          </div>
+          <div className="flex-1 flex flex-col justify-center items-center">
+            <div key={currentIndex} className={`w-full max-w-md ${animating ? 'slide-out-left' : 'slide-in-right'}`}>
+              <div className="glass-panel p-8 rounded-3xl shadow-lg mb-8 text-center min-h-[200px] flex flex-col justify-center">
+                <span className="text-xs font-bold text-purple-400 mb-2">{questions[currentIndex].category}</span>
+                <h2 className="text-lg sm:text-xl font-bold text-gray-800 leading-relaxed">
+                  {questions[currentIndex].text}
+                </h2>
+              </div>
+              <div className="space-y-3">
+                {[5, 4, 3, 2, 1].map(val => (
+                  <button key={val} onClick={() => handleAnswer(val)} className="option-btn text-gray-700">
+                    {val === 5 ? "とてもよくできている" : val === 4 ? "できている" : val === 3 ? "どちらともいえない" : val === 2 ? "あまりできていない" : "まったくできていない"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="text-center text-gray-400 mt-6 font-bold">
+            {currentIndex + 1} <span className="text-sm font-normal">/ {questions.length}</span>
+          </div>
+        </div>
+      );
+    }
+
+    function ResultScreen({ setScreen, answers, setWeakCategoryId, userName, scoreData }) {
+      const chartRef = useRef(null);
+      const chartInstance = useRef(null);
+      
+      const catScores = scoreData.map(d => d.score);
+
+      useEffect(() => {
+        if (chartRef.current) {
+          if (chartInstance.current) chartInstance.current.destroy();
+          const ctx = chartRef.current.getContext('2d');
+          chartInstance.current = new Chart(ctx, {
+            type: 'radar',
+            data: {
+              labels: categories,
+              datasets: [{
+                label: 'スキルバランス',
+                data: catScores,
+                backgroundColor: 'rgba(236, 72, 153, 0.2)', borderColor: 'rgba(236, 72, 153, 1)', borderWidth: 2, pointBackgroundColor: 'rgba(168, 85, 247, 1)', pointRadius: 4,
+              }]
+            },
+            options: {
+              scales: { r: { angleLines: { color: 'rgba(0,0,0,0.1)' }, grid: { color: 'rgba(0,0,0,0.05)' }, pointLabels: { font: { family: 'Kosugi Maru', size: 11 }, color: '#4b5563' }, ticks: { min: 0, max: 5, stepSize: 1, display: false } } },
+              plugins: { legend: { display: false } }, maintainAspectRatio: false
+            }
+          });
+        }
+      }, []);
+
+      const sortedScores = [...scoreData].sort((a, b) => b.score - a.score);
+      const top1 = sortedScores[0].category;
+      const top2 = sortedScores[1].category;
+      const bottom = sortedScores[sortedScores.length - 1].category;
+
+      const baseInfo = animalBase[top1];
+      const resultCatchphrase = `${weakMods[bottom]}${subStrongMods[top2]}【${baseInfo.name}】`;
+      const weakCat = bottom;
+
+      return (
+        <div className="flex flex-col flex-1 p-6 slide-in-right overflow-y-auto chat-scroll">
+          <h2 className="text-2xl font-bold text-center text-gray-800 mt-2 mb-2">振り返り結果</h2>
+          <p className="text-center text-gray-500 text-xs mb-4">活動傾向と強み・弱み</p>
+          
+          {ENABLE_ANIMAL_DIAGNOSIS && (
+            <div className="glass-panel p-4 rounded-3xl shadow-lg mb-6 flex flex-col items-center bg-white/70 border-2 border-pink-100">
+              <h3 className="text-xs font-bold text-gray-400 mb-2">あなたは…</h3>
+              {baseInfo.img ? (
+                <img src={baseInfo.img} alt={baseInfo.name} className="w-24 h-24 object-contain mb-3 rounded-xl shadow-sm" />
+              ) : <div className="text-5xl mb-3">{baseInfo.emoji}</div>}
+              <div className="text-center w-full px-2">
+                <p className="text-pink-500 font-bold text-lg leading-snug">{resultCatchphrase}</p>
+              </div>
+            </div>
+          )}
+
+          <div className="glass-panel p-3 rounded-3xl shadow-lg mb-6 flex justify-center w-full min-h-[250px]"><canvas ref={chartRef}></canvas></div>
+
+          <div className="glass-panel p-4 rounded-3xl shadow-lg mb-8 bg-purple-50/50">
+            <h3 className="text-md font-bold text-purple-700 mb-2">🎓 ミニフィードバック</h3>
+            <p className="text-gray-700 leading-relaxed text-sm">
+              お疲れ様です！全体的に良く取り組めていますね。特に<strong>{top1}</strong>と<strong>{top2}</strong>が高いのが特徴です。<br/><br/>
+              一方で、<strong>{weakCat}</strong>について振り返ってみましょうか。この結果について、AIコーチと一緒に深掘りしてみましょう。
+            </p>
+          </div>
+
+          <button onClick={() => { setWeakCategoryId(weakCat); setScreen('chat'); }} className="w-full bg-gradient-to-r from-purple-400 to-indigo-400 text-white font-bold py-4 rounded-btn hover:from-purple-500 hover:to-indigo-500 shadow-xl mb-4">
+            AI内省チャットへ進む
+          </button>
+        </div>
+      );
+    }
+
+    function ChatScreen({ setScreen, weakCategoryId, userName, scoreData, chatHistory, setChatHistory }) {
+      const [messages, setMessages] = useState([]);
+      const [input, setInput] = useState('');
+      const [isTyping, setIsTyping] = useState(false);
+      const [turnsCount, setTurnsCount] = useState(0);
+      const chatEndRef = useRef(null);
+
+      useEffect(() => {
+        const initChat = async () => {
+          if(messages.length === 0) {
+            const resultObj = {};
+            scoreData.forEach(d => resultObj[d.category] = d.score);
+            const scoreText = categories.map(c => `${c}:${resultObj[c].toFixed(1)}点`).join('、 ');
+            
+            const systemPrompt = `あなたは学生の活動を振り返り、内省(リフレクション)を促す優しいファシリテーターです。
+ユーザー名: ${userName}
+アンケート結果（5点満点）: ${scoreText}
+ユーザーの課題（一番スコアが低い要素）: ${weakCategoryId}
+これからユーザーと15ターンほど対話を行います。
+以下のルールでコーチング対話を行ってください：
+1. 相手の言葉を受容・共感しながら、なぜそのスコアになったかの原因を深掘りする。
+2. 対話が進むにつれて（中盤以降）、ユーザー自身から「次どうすればいいか（アクション）」や「誰にどんな質問・相談をすべきか」が浮かぶようにナビゲートする。
+3. 【重要】一度の返答は必ず150文字以内に収めてください。長文は絶対に避けること。
+4. 1回のメッセージで投げる質問は1つだけにすること。
+4. 一番最初（今回の返答）は、挨拶と共にスコアの特徴（どこが高くて、どこが低いか）に軽く触れてから、最初の質問を投げかけてください。`;
+
+            setIsTyping(true);
+            const initialHistory = [{ role: 'user', parts: [{ text: "こんにちは。振り返りを始めます。" }] }];
+            setChatHistory(initialHistory);
+
+            try {
+              const response = await fetch(`${API_BASE_URL}/api/chat`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ systemInstruction: systemPrompt, history: initialHistory })
+              });
+              if(!response.ok) throw new Error("API Connection Failed");
+              const data = await response.json();
+              setMessages([{ isAi: true, text: data.text }]);
+              setChatHistory(prev => [...prev, { role: 'model', parts: [{ text: data.text }]}]);
+            } catch (e) {
+              setMessages([{ isAi: true, text: `エラーが発生しました。サーバーが起動しているか確認してください。:\n${e.message}` }]);
+            }
+            setIsTyping(false);
+          }
+        };
+        initChat();
+      }, []);
+
+      useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, isTyping]);
+
+      const handleSend = async () => {
+        if (!input.trim() || turnsCount >= MAX_CHAT_TURNS) return;
+        
+        const userMsg = input;
+        setInput('');
+        setMessages(prev => [...prev, { isAi: false, text: userMsg }]);
+        
+        const newHistory = [...chatHistory, { role: 'user', parts: [{ text: userMsg }] }];
+        setChatHistory(newHistory);
+        setTurnsCount(prev => prev + 1);
+        setIsTyping(true);
+
+        try {
+          let sysInstruction = `あなたは学生の内省を促すファシリテーターです。`;
+          // ターン上限に達した時の強制終了ルール
+          if (turnsCount + 1 >= MAX_CHAT_TURNS) {
+            sysInstruction = `あなたは学生の内省を促すファシリテーターです。これが15ターン目の最後のやり取りになります。これまでの話を短く要約し、ユーザーへの激励を述べて会話を締めくくってください。質問はもうしないでください。最後に「ここまでの対話からの気づきをアクションレポートに整理します！」と案内してください。`;
+          } else {
+            // プログレスに応じた行動指示を添える
+            sysInstruction = `あなたは学生の内省を促すファシリテーターです。（現在 ${turnsCount+1}/${MAX_CHAT_TURNS} ターン目）
+対話を通して徐々に深掘りし、ユーザーの中から次のアクション（行動目標）や周囲への相談内容が浮かび上がるよう誘導してください。
+【重要】返答は必ず150文字以内に収め、1回につき1つの質問だけを投げてください。長文は禁止です。`;
+          }
+
+          const response = await fetch(`${API_BASE_URL}/api/chat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ systemInstruction: sysInstruction, history: newHistory })
+          });
+          if(!response.ok) throw new Error("API Connection Failed");
+          const data = await response.json();
+          
+          setMessages(prev => [...prev, { isAi: true, text: data.text }]);
+          setChatHistory(prev => [...prev, { role: 'model', parts: [{ text: data.text }]}]);
+        } catch(e) {
+          setMessages(prev => [...prev, { isAi: true, text: `サーバーとの通信エラーが発生しました: ${e.message}` }]);
+        }
+        setIsTyping(false);
+      };
+
+      const isFinished = turnsCount >= MAX_CHAT_TURNS && !isTyping;
+      const progressPercent = (turnsCount / MAX_CHAT_TURNS) * 100;
+
+      return (
+        <div className="flex flex-col h-screen slide-in-right">
+          <div className="px-4 py-3 bg-white/80 backdrop-blur-md border-b border-gray-100 flex flex-col shadow-sm z-10 flex-shrink-0">
+            <div className="flex items-center justify-between mb-2">
+              <button onClick={() => setScreen('result')} className="text-gray-400 hover:text-gray-600 font-bold w-16 text-left text-sm">◀ 戻る</button>
+              <h2 className="font-bold text-gray-700 text-center flex-1">AI内省チャット </h2>
+              <div className="w-16 text-right">
+                {isFinished || turnsCount > 3 ? (
+                  <button onClick={() => setScreen('report')} className="text-xs font-bold text-purple-600 border border-purple-200 bg-purple-50 px-2 py-1 rounded-full hover:bg-purple-100 transition-colors">
+                    次へ ➤
+                  </button>
+                ) : <span className="text-xs text-gray-400">Step {turnsCount+1}</span>}
+              </div>
+            </div>
+            {/* 進行度プログレスバー */}
+            <div className="w-full bg-gray-100 rounded-full h-1.5 shadow-inner overflow-hidden">
+               <div className="bg-gradient-to-r from-pink-400 to-purple-400 h-1.5 rounded-full transition-all duration-700 ease-out" style={{ width: `${progressPercent}%` }}></div>
+            </div>
+            <div className="text-[10px] text-right mt-1 text-gray-400 tracking-wider">
+               {turnsCount} / {MAX_CHAT_TURNS} TURNS
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-6 chat-scroll bg-gray-50/50 pb-20">
+            {messages.map((m, i) => (
+              <div key={i} className={`flex ${m.isAi ? 'justify-start' : 'justify-end'}`}>
+                <div className={`max-w-[80%] p-4 rounded-2xl text-sm leading-relaxed ${m.isAi ? 'bg-white border border-gray-100 text-gray-700 rounded-tl-none shadow-sm' : 'bg-gradient-to-br from-pink-400 to-purple-400 text-white rounded-tr-none shadow-md'}`}>
+                  {m.text}
+                </div>
+              </div>
+            ))}
+            {isTyping && (
+               <div className="flex justify-start">
+                 <div className="bg-white border border-gray-100 p-4 rounded-2xl rounded-tl-none shadow-sm w-16 flex justify-center items-center h-10">
+                   <div className="dot-flashing ml-3"></div>
+                 </div>
+               </div>
+            )}
+            <div ref={chatEndRef} />
+          </div>
+
+          <div className="p-4 bg-white border-t border-gray-100 flex-shrink-0 relative">
+            {isFinished ? (
+              <div className="text-center slide-in-bottom">
+                 <p className="text-xs text-gray-400 mb-3">振り返りセッションが終了しました✨</p>
+                 <button onClick={() => setScreen('report')} className="w-full max-w-sm bg-gradient-to-r from-purple-500 to-indigo-500 text-white font-bold py-3 rounded-btn shadow-lg hover:shadow-xl transition-all">
+                   📝 対話からレポートを生成する
+                 </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 max-w-md mx-auto">
+                <input type="text" className="flex-1 px-4 py-3 bg-gray-100 rounded-full focus:outline-none focus:ring-2 focus:ring-purple-300 transition-all text-sm disabled:opacity-50" placeholder="メッセージを入力..." value={input} onChange={e => setInput(e.target.value)} onKeyPress={e => e.key === 'Enter' && handleSend()} disabled={isTyping || isFinished} />
+                <button onClick={handleSend} disabled={isTyping || isFinished} className="bg-purple-500 text-white w-12 h-12 rounded-full flex items-center justify-center hover:bg-purple-600 shadow-md transition-all disabled:bg-gray-300">➤</button>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    function ActionReportScreen({ setScreen, userName, weakCategoryId, chatHistory }) {
+      const [actions, setActions] = useState([]);
+      const [consults, setConsults] = useState([]);
+      const [isGenerating, setIsGenerating] = useState(true);
+      const [errorMsg, setErrorMsg] = useState('');
+
+      useEffect(() => {
+        const generateReport = async () => {
+          try {
+            const systemPrompt = `これまでのチャット履歴を踏まえて、ユーザーが次にとるべき具体的なアクション案を抽出し、以下のフォーマットの厳密なJSONのみを出力してください。(マークダウン等の一切の装飾を省いて下さい)。
+{
+  "actions": ["次の自立した具体的なアクションを簡潔に3つ"],
+  "consults": ["周りの人に相談すべき・聞いてみるべき具体的な内容を簡潔に2つ"]
+}`;
+            const response = await fetch(`${API_BASE_URL}/api/report`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ systemInstruction: systemPrompt, history: chatHistory })
+            });
+
+            if(!response.ok) throw new Error("API Validation Failed");
+            
+            const parsed = await response.json();
+            setActions(parsed.actions || []);
+            setConsults(parsed.consults || []);
+          } catch(err) {
+            console.error(err);
+            setErrorMsg("自動生成に失敗しました（サーバー連携エラー）。");
+            setActions(["手動でアクションを入力"]);
+            setConsults(["手動で記入"]);
+          } finally {
+            setIsGenerating(false);
+          }
+        };
+
+        generateReport();
+      }, []);
+
+      const reportRef = useRef(null);
+
+      const generatePDF = () => {
+        const element = reportRef.current;
+        const opt = { margin: 10, filename: `${userName}さん_アクションプラン.pdf`, image: { type: 'jpeg', quality: 0.98 }, html2canvas: { scale: 2, useCORS: true }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } };
+        html2pdf().set(opt).from(element).save();
+      };
+
+      const shareContent = async () => {
+        const shareText = `【${userName}さんのアクションプラン】\n\n■ 次のアクション\n${actions.map(a => `・${a}`).join('\n')}\n\n■ 周りに相談したいこと\n${consults.map(c => `・${c}`).join('\n')}`;
+        if (navigator.share) {
+          try { await navigator.share({ title: `${userName}さんのプラン`, text: shareText }); } catch (e) {}
+        } else {
+          location.href = `mailto:?subject=${encodeURIComponent(`${userName}さんのプラン`)}&body=${encodeURIComponent(shareText)}`;
+        }
+      };
+
+      const updateItem = (setter, idx, val) => setter(prev => prev.map((item, i) => i === idx ? val : item));
+      const renderList = (items, setter, placeholderColor) => (
+        <ul className="space-y-2 mb-3">
+          {items.map((item, idx) => (
+            <li key={idx} className="flex items-start gap-2 bg-gray-50 p-2 rounded-xl border border-transparent focus-within:border-gray-200 focus-within:bg-white transition-all">
+              <span className={`text-${placeholderColor}-400 mt-1`}>●</span>
+              <textarea value={item} onChange={e => updateItem(setter, idx, e.target.value)} className="flex-1 bg-transparent text-sm text-gray-700 resize-none outline-none min-h-[40px] leading-relaxed" rows="2"></textarea>
+            </li>
+          ))}
+           <li className="flex items-start gap-2 p-1" data-html2canvas-ignore="true">
+             <span className="text-gray-300 mt-1">＋</span>
+             <input type="text" placeholder="さらに追加..." onKeyDown={(e) => { if(e.key === 'Enter' && e.target.value) { setter([...items, e.target.value]); e.target.value = ''; } }} className="flex-1 bg-transparent text-sm outline-none border-b border-gray-200 pb-1" />
+           </li>
+        </ul>
+      );
+
+      return (
+        <div className="flex flex-col h-screen slide-in-right bg-gray-50">
+          <div className="p-4 bg-white/80 backdrop-blur-md border-b border-gray-100 flex items-center justify-between shadow-sm z-10 flex-shrink-0">
+            <button onClick={() => setScreen('chat')} className="text-gray-400 hover:text-gray-600 font-bold text-sm">◀ キャンセル</button>
+            <h2 className="font-bold text-gray-700 text-center">レポート内容</h2>
+            <div className="w-20"></div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-3 sm:p-6 chat-scroll">
+            {isGenerating ? (
+              <div className="flex flex-col justify-center items-center h-full text-gray-500 space-y-4">
+                <div className="dot-flashing mb-6"></div>
+                <p className="text-sm font-bold text-purple-600">AIがアクションを整理しています...</p>
+              </div>
+            ) : (
+              <div className="space-y-6 max-w-lg mx-auto pb-10">
+                {errorMsg && <p className="text-red-500 text-xs text-center">{errorMsg}</p>}
+                <p className="text-xs text-gray-500 text-center mb-2 px-4 leading-relaxed">対話内容をベースにAIが抽出しました。テキスト部分は自由に編集可能です。</p>
+                
+                <div ref={reportRef} className="pdf-preview shadow-lg border border-gray-100 relative bg-white">
+                  <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-pink-400 to-purple-400 rounded-t-lg"></div>
+                  <h3 className="text-lg font-bold text-gray-800 mb-6 text-center mt-3 border-b pb-3">{userName}さんのアクションプラン</h3>
+                  
+                  <div className="mb-6">
+                    <h4 className="font-bold text-purple-700 mb-3 flex items-center gap-2 text-sm"><span className="bg-purple-100 text-purple-600 w-6 h-6 rounded-full flex items-center justify-center text-xs">1</span>次の具体的なアクション</h4>
+                    {renderList(actions, setActions, "pink")}
+                  </div>
+
+                  <div>
+                    <h4 className="font-bold text-pink-600 mb-3 flex items-center gap-2 text-sm"><span className="bg-pink-100 text-pink-600 w-6 h-6 rounded-full flex items-center justify-center text-xs">2</span>周りの人に相談したいこと</h4>
+                    {renderList(consults, setConsults, "purple")}
+                  </div>
+                  
+                  <div className="mt-8 pt-3 border-t border-dashed border-gray-200 flex justify-between items-center text-[10px] text-gray-400">
+                    <span>強化ポイント: {weakCategoryId}</span>
+                    <span>自動生成レポート</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 mt-6 px-2" data-html2canvas-ignore="true">
+                  <button onClick={generatePDF} className="flex flex-col items-center justify-center p-3 bg-white rounded-2xl shadow-sm border border-gray-200 hover:bg-gray-50 transition-colors"><span className="text-xl mb-1">📄</span><span className="font-bold text-xs text-gray-600">PDF保存</span></button>
+                  <button onClick={shareContent} className="flex flex-col items-center justify-center p-3 bg-white rounded-2xl shadow-sm border border-gray-200 hover:bg-gray-50 transition-colors"><span className="text-xl mb-1">↗️</span><span className="font-bold text-xs text-gray-600">テキストをシェア</span></button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
